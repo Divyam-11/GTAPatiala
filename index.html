@@ -271,7 +271,8 @@ const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-pe
 const viewOptions=new URLSearchParams(location.search);
 import {visuals} from './visual-pass/visuals.js';
 const qualityMode=viewOptions.get('quality');
-const portable=qualityMode==='mac'||(qualityMode!=='high'&&/Macintosh|Mac OS X/.test(navigator.userAgent)&&navigator.maxTouchPoints<=1);
+const safeRender=viewOptions.get('safe')==='1';
+const portable=safeRender||qualityMode==='mac'||(qualityMode!=='high'&&/Macintosh|Mac OS X/.test(navigator.userAgent)&&navigator.maxTouchPoints<=1);
 const shadowPixels=portable?2048:4096;
 const pixelLimit=()=>portable?Math.min(devicePixelRatio,1.25,Math.sqrt(1500000/Math.max(1,innerWidth*innerHeight))):Math.min(devicePixelRatio,1.75);
 let scaleFactor=1,ratio=pixelLimit();
@@ -285,7 +286,7 @@ if(!viewOptions.has('nostats')){
  meter.style.cssText='color:#fff;font:12px monospace;padding:0 4px;pointer-events:none';vx.box.append(meter);
 }
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
-renderer.toneMapping=THREE.NoToneMapping;/* graded in the post pass */
+renderer.toneMapping=safeRender?THREE.AgXToneMapping:THREE.NoToneMapping;
 $('#view').append(renderer.domElement);
 const scene=new THREE.Scene();const haze=new THREE.Color();
 const camera=new THREE.PerspectiveCamera(62,1,.12,4000);camera.rotation.order='YXZ';
@@ -1041,7 +1042,12 @@ function indoor(t){kIn+=(t-kIn)*.12;if(Math.abs(t-kIn)<.005)kIn=t;const lib=LC.i
 
 await checkpoint('controls','Preparing camera');
 /* ---------- camera pipeline: contact shadows, haze, sun shafts, bloom, film response ---------- */
-const POST=(()=>{const LOW=portable||matchMedia('(pointer:coarse)').matches,H=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')?THREE.HalfFloatType:THREE.UnsignedByteType,rt=(o={})=>new THREE.WebGLRenderTarget(4,4,{type:H,depthBuffer:false,...o});
+// Diagnostic path for display artifacts. Keep a stable canvas and skip offscreen passes.
+const POST=safeRender?{
+ resize(){},
+ warm(scene,camera){renderer.compile(scene,camera)},
+ render(scene,camera){renderer.setRenderTarget(null);renderer.render(scene,camera)}
+}:(()=>{const LOW=portable||matchMedia('(pointer:coarse)').matches,H=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')?THREE.HalfFloatType:THREE.UnsignedByteType,rt=(o={})=>new THREE.WebGLRenderTarget(4,4,{type:H,depthBuffer:false,...o});
  const main=rt({depthBuffer:true,samples:portable?0:LOW?2:4});main.depthTexture=new THREE.DepthTexture(4,4,THREE.UnsignedIntType);
  const ao=rt({type:THREE.UnsignedByteType}),shaft=rt(),B=[...Array(portable?4:6)].map(()=>rt()),U=[...Array(B.length-1)].map(()=>rt());
  const cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1),q=new THREE.Mesh(new THREE.PlaneGeometry(2,2)),sc=new THREE.Scene();q.frustumCulled=false;sc.add(q);
@@ -1049,11 +1055,14 @@ const POST=(()=>{const LOW=portable||matchMedia('(pointer:coarse)').matches,H=re
  const S={tS:val(main.texture),tD:val(main.depthTexture),T:val(new THREE.Vector2()),nf:val(new THREE.Vector2(.12,4000)),px:val(new THREE.Vector2()),in_:val(0)};
  const depth='uniform sampler2D tD;uniform vec2 T,nf,px;float lin(float d){return nf.x*nf.y/(nf.y-d*(nf.y-nf.x));}float dz(vec2 u){return lin(texture2D(tD,u).x);}vec3 pos(vec2 u){return vec3((u*2.-1.)*T,-1.)*dz(u);}\n';
  const mAO=mk({...S},depth+`
- float amount(vec3 P,vec3 N,float R,float rot){float a=0.;for(int i=0;i<NS;i++){float t=(float(i)+.5)/float(NS),g=float(i)*2.39996+rot;vec2 o=vec2(cos(g),sin(g))*sqrt(t)*min(R/(-P.z),.35)/(2.*T);vec3 d=pos(v+o)-P;float dd=dot(d,d),f=max(R*R-dd,0.)/(R*R);a+=f*f*max(dot(d,N)/sqrt(dd+.0004)-.12,0.);}return a/float(NS);}
- void main(){float d=texture2D(tD,v).x;vec3 P=pos(v);if(d>=1.||P.z<-260.){gl_FragColor=vec4(1.);return;}
-  vec3 a=pos(v+vec2(px.x,0.))-P,b=P-pos(v-vec2(px.x,0.)),c=pos(v+vec2(0.,px.y))-P,e=P-pos(v-vec2(0.,px.y));vec3 N=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(e.z)?c:e));
+ float amount(vec2 uv,vec3 P,vec3 N,float R,float rot){float a=0.;for(int i=0;i<NS;i++){float t=(float(i)+.5)/float(NS),g=float(i)*2.39996+rot;vec2 o=vec2(cos(g),sin(g))*sqrt(t)*min(R/(-P.z),.35)/(2.*T);vec3 d=pos(uv+o)-P;float dd=dot(d,d),f=max(R*R-dd,0.)/(R*R);a+=f*f*max(dot(d,N)/sqrt(dd+.0004)-.12,0.);}return a/float(NS);}
+ void main(){
+  // Half-resolution AO lands on depth texel boundaries. Use one consistent row for each derivative.
+  vec2 uv=(floor(v/px+.002)+.5)*px;
+  float d=texture2D(tD,uv).x;vec3 P=pos(uv);if(d>=1.||P.z<-260.){gl_FragColor=vec4(1.);return;}
+  vec3 a=pos(uv+vec2(px.x,0.))-P,b=P-pos(uv-vec2(px.x,0.)),c=pos(uv+vec2(0.,px.y))-P,e=P-pos(uv-vec2(0.,px.y));vec3 N=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(e.z)?c:e));
   float r=6.2832*fract(52.9829*fract(dot(floor(gl_FragCoord.xy),vec2(.06711,.00584))));
-  float o=amount(P,N,.55,r)*2.1+amount(P,N,3.2,r+1.)*2.3;gl_FragColor=vec4(vec3(mix(clamp(1.-o,0.,1.),1.,smoothstep(120.,250.,-P.z))),1.);}`,{NS:LOW?5:11});
+  float o=amount(uv,P,N,.55,r)*2.1+amount(uv,P,N,3.2,r+1.)*2.3;gl_FragColor=vec4(vec3(mix(clamp(1.-o,0.,1.),1.,smoothstep(120.,250.,-P.z))),1.);}`,{NS:LOW?5:11});
  const mSh=mk({...S,sp:val(new THREE.Vector3())},`uniform sampler2D tD;uniform vec3 sp;void main(){vec2 u=v,d=(sp.xy-v)/float(N);float s=0.,w=1.,k=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));u+=d*k;for(int i=0;i<N;i++){s+=step(1.,texture2D(tD,u).x)*w;w*=.955;u+=d;}gl_FragColor=vec4(vec3(s/float(N)*sp.z),1.);}`,{N:LOW?14:32});
  const mDn=mk({t:val(null),px:val(new THREE.Vector2()),first:val(0)},`uniform sampler2D t;uniform vec2 px;uniform float first;vec3 g(vec2 o){vec3 c=min(texture2D(t,v+o*px).rgb,vec3(24.));return first>.5?c/(1.+max(c.r,max(c.g,c.b))*.12):c;}void main(){gl_FragColor=vec4(g(vec2(0.))*.25+(g(vec2(1.,1.))+g(vec2(-1.,1.))+g(vec2(1.,-1.))+g(vec2(-1.,-1.)))*.125+(g(vec2(2.,0.))+g(vec2(-2.,0.))+g(vec2(0.,2.))+g(vec2(0.,-2.)))*.0625,1.);}`);
  const mUp=mk({t:val(null),b:val(null),px:val(new THREE.Vector2())},`uniform sampler2D t,b;uniform vec2 px;void main(){vec3 s=vec3(0.);for(int i=-1;i<2;i++)for(int j=-1;j<2;j++)s+=texture2D(t,v+vec2(i,j)*px).rgb*(i==0?2.:1.)*(j==0?2.:1.);gl_FragColor=vec4(mix(texture2D(b,v).rgb,s/16.,.62),1.);}`);
@@ -1123,7 +1132,7 @@ function pace(raw){
  const rate=frames/elapsed;
  if(meter.isConnected)meter.textContent=rate.toFixed(1)+' FPS';
  elapsed=frames=0;
- if(!portable)return;
+ if(!portable||safeRender)return;
  lagWindows=rate<28.5?lagWindows+1:0;
  stableWindows=rate>=29.8?stableWindows+1:0;
  const prev=scaleFactor;
