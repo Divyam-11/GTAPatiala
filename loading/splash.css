@@ -1,0 +1,53 @@
+/* The provided PNG has transparent margins on both sides. */
+#start.splash{
+  position:fixed;inset:0;z-index:30;display:block;isolation:isolate;
+  background:#150f21;overflow:hidden;padding:0;color:white;
+  --edge:clamp(22px,4.5vw,96px)
+}
+.splash .art,.splash::after{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.splash .art{object-fit:cover;object-position:74% 28%;z-index:-3}
+.splash .art.night{opacity:0;z-index:-2}
+.splash .night.loaded{animation:changeCover 19s ease-in-out infinite}
+@keyframes changeCover{0%,43%,100%{opacity:0}50%,93%{opacity:1}}
+.splash::after{content:"";z-index:-1;background:linear-gradient(0deg,#080610fa,#0d07175c 14%,transparent 36%),linear-gradient(90deg,#22062638,transparent 61%)}
+#start.splash h1{position:absolute;left:24%;top:40%;width:min(68vw,118dvh);margin:0;transform:translate(-50%,-50%);pointer-events:none}
+.splash h1 img{display:block;width:100%;filter:drop-shadow(0 7px 9px #12021d66)}
+.splash footer{position:absolute;bottom:max(4.7dvh,env(safe-area-inset-bottom));left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between;gap:15px;padding-bottom:14px}
+.splash footer::before,.splash footer::after{content:"";position:absolute;left:0;bottom:0;height:3px;background:#ffffff42;width:100%}
+.splash footer::after{background:#ff1580;transform-origin:left;transform:scaleX(var(--progress,0));box-shadow:0 0 9px #ff0074a8}
+#start.splash button{color:white;letter-spacing:1px;background:none;min-height:44px;padding:0;text-shadow:0 1px 4px #080514;text-transform:uppercase;display:flex;align-items:center;gap:12px}
+#start.splash #about{font-size:clamp(15px,1.3vw,22px)}
+#about::before{content:"i";text-transform:none;border:1.5px solid currentColor;width:17px;height:17px;border-radius:50%;font:italic bold 14px/17px Georgia}
+#start.splash #go{color:white;font-size:clamp(19px,1.7vw,28px);justify-content:flex-end;opacity:1}
+#start.splash #go:enabled:hover,#start.splash #go:enabled:focus-visible{color:#ff65b3}
+#start.splash #go:disabled{cursor:wait}
+#go::after{content:"";width:18px;height:18px;border:3px solid #ffffff50;border-top-color:#ff248d;border-radius:50%;animation:loadRing .78s linear infinite}
+@keyframes loadRing{to{transform:rotate(1turn)}}
+#go:enabled::after{content:"";animation:none;border-radius:0;border:solid #ff3998;border-width:0 4px 4px 0;width:10px;height:10px;transform:rotate(-45deg);margin-right:4px}
+#start.splash button:enabled:hover,#start.splash button:focus-visible{color:#ff65b3}
+#campusInfo{background:#100d19f7;color:white;padding:26px;width:min(560px,92vw);max-height:85dvh;overflow:auto;border-top:3px solid #ff1580}
+#campusInfo h2{margin:0;text-transform:uppercase}
+#campusInfo small{display:block;font-size:16px;margin-top:10px}
+#campusInfo #credits summary{color:#ff72b9}
+#campusInfo button{margin-top:16px;font-weight:700}
+@media(max-aspect-ratio:1/1){
+ .splash .art{object-position:83% 35%}
+ #start.splash h1{left:37%;top:66%;width:min(112vw,87dvh)}
+ .splash::after{background:linear-gradient(0deg,#090311fa,#0d071755 26%,transparent 55%)}
+ .splash footer{bottom:max(24px,env(safe-area-inset-bottom));padding-bottom:8px}
+ #start.splash button{gap:7px}
+}
+@media(max-width:390px){#start.splash #about{font-size:13px}#start.splash #go{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.splash .night.loaded,#go::after{animation:none}.splash footer::after{transition:none}}
+
+
+#launch{display:flex;align-items:center;gap:14px;justify-content:flex-end}
+#loadPercent{font-size:clamp(20px,1.8vw,30px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #000;letter-spacing:.5px;padding-right:14px;border-right:1px solid #ffffff66}
+@media(max-width:620px){
+ #launch{gap:7px;flex-direction:column;align-items:flex-end}
+ #loadPercent{border:0;padding:0;font-size:20px}
+ #start.splash #go{font-size:15px;min-height:32px}
+ .splash footer{align-items:flex-end}
+ #start.splash #about{min-height:32px;letter-spacing:.2px}
+ #go:disabled::after{width:12px;height:12px}
+}
