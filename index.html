@@ -59,7 +59,7 @@ dialog::backdrop{background:#23181599}
 @media(max-width:1000px){#places{grid-template-columns:minmax(0,1fr);overflow:auto}#side{max-height:46dvh}}
 @media(max-width:760px){#act{bottom:150px}#stick{bottom:150px}.touch #act{bottom:286px}#start{grid-template-columns:minmax(0,1fr);padding:20px 16px}#mini{width:112px;height:112px}#bar input{width:84px}#bar button,#bar label{padding:0 11px}}
 #credits{margin-top:.5em}#credits summary{cursor:pointer;padding:.3em 0}#credits a{color:inherit}#credits[open]{max-height:32vh;overflow:auto}</style>
-<link rel="stylesheet" href="field.css">
+<link rel="stylesheet" href="field.css?v=2">
 <link rel="stylesheet" href="loading/splash.css">
 <link rel="preload" as="image" href="loading/patiala-stories.png">
 <link rel="preload" as="image" href="loading/plaza.jpg">
@@ -733,13 +733,20 @@ const pedestrianModels=[
   // Alternate the two supplied CJ outfits within the same population slot.
   {file:'1.glb',height:1.81,stride:1.93}
 ];
-function prepareCrowd(assets,cloneRig) {
-  if (!assets.length || agents.filter(a=>!a.ride).length !== NP)
-    throw Error('Missing pedestrian model or incomplete walker population.');
-  const templates = assets.map(({scene: rig,animations},index)=>{
+function pedestrianTemplate({scene:rig,animations,parser},index){
     const clip = animations.find(c=>/walk/i.test(c.name) && c.duration>0 && c.tracks.length);
     let skin=false;
-    rig.traverse(o=>{if(o.isSkinnedMesh)skin=true;});
+    let textured=false;
+    rig.traverse(o=>{
+      if(!o.isSkinnedMesh)return;
+      skin=true;
+      for(const mat of [].concat(o.material)){
+        const source=parser.json.materials?.[parser.associations.get(mat)?.materials];
+        if(mat.map?.image?.width)textured=true;
+        else if(source?.pbrMetallicRoughness?.baseColorTexture)throw Error('Missing texture on '+mat.name);
+      }
+    });
+    if(!textured)throw Error('Missing pedestrian textures');
     if(!clip || !skin) throw Error('Model '+(index+1)+' needs a skinned mesh and an in-place Walk clip.');
     // Refresh all joint and inverse bind transforms before measuring skinned vertices.
     rig.updateMatrixWorld(true);
@@ -749,12 +756,16 @@ function prepareCrowd(assets,cloneRig) {
     const center=bounds.getCenter(new THREE.Vector3());
     return {rig,clip,...pedestrianModels[index],bindHeight:height,
       shift:new THREE.Vector3(-center.x,-bounds.min.y,-center.z)};
-  });
+}
+function prepareCrowd(templates,cloneRig) {
+  const available=templates.filter(Boolean);
+  if (!available.length || agents.filter(a=>!a.ride).length !== NP)
+    throw Error('Missing pedestrian model or incomplete walker population.');
   const group=new THREE.Group();
   group.name='Animated pedestrians';
   const actors=agents.filter(a=>!a.ride).map((a,i)=>{
     const slot=i%6,alternate=slot===2 && Math.floor(i/6)%2===1;
-    const {rig,clip,height,bindHeight,shift,stride,file}=templates[alternate?6:slot];
+    const {rig,clip,height,bindHeight,shift,stride,file}=templates[alternate?6:slot]||templates[slot]||(slot===2&&templates[6])||available[i%available.length];
     const root=new THREE.Group(), model=cloneRig(rig);
     root.name=file.slice(0,-4)+'-'+i;
     model.position.add(shift);
@@ -789,9 +800,40 @@ async function startCrowd(){
     import('three/addons/loaders/GLTFLoader.js'),
     import('three/addons/utils/SkeletonUtils.js')
   ]);
-  const loader=new GLTFLoader();
-  const assets=await Promise.all(pedestrianModels.map(({file})=>loader.loadAsync('./pedestrians/'+file)));
-  const next=prepareCrowd(assets,cloneRig);
+  // Use HTML images for the embedded PNGs, avoiding the ImageBitmap upload path.
+  const loader=new GLTFLoader().register(parser=>{
+    parser.textureLoader=new THREE.TextureLoader();
+    return {name:'CampusPNG'};
+  });
+  const templates=await Promise.all(pedestrianModels.map(async({file},index)=>{
+    const url='./pedestrians/'+file;
+    try{
+      return pedestrianTemplate(await loader.loadAsync(url),index);
+    }catch(error){
+      console.warn('Retrying pedestrian',file,error);
+      try{
+        const retry=new GLTFLoader().register(parser=>({
+          name:'CampusInlinePNG',
+          async beforeRoot(){
+            parser.textureLoader=new THREE.TextureLoader();
+            await Promise.all(parser.json.images.map(async image=>{
+              if(image.bufferView===undefined)return;
+              const bytes=await parser.getDependency('bufferView',image.bufferView);
+              image.uri=await new Promise((resolve,reject)=>{
+                const reader=new FileReader();
+                reader.onload=()=>resolve(reader.result);
+                reader.onerror=()=>reject(reader.error);
+                reader.readAsDataURL(new Blob([bytes],{type:image.mimeType}));
+              });
+              delete image.bufferView;
+            }));
+          }
+        }));
+        return pedestrianTemplate(await retry.loadAsync(url+'?retry=1'),index);
+      }catch(failure){console.warn('Skipping pedestrian',file,failure);return null}
+    }
+  }));
+  const next=prepareCrowd(templates,cloneRig);
   scene.add(next.group);
   activeCrowd=next.actors;
   for(const part of [torso,heads,legA,legB])part.visible=false;
@@ -949,7 +991,7 @@ let door=null;const useDoor=()=>{if(door?.do)door.do();else if(door){go(door.to)
 const TOUR={lounge:'lounge',library:'library',csed:'csed',hostelm:'hostelm',hosteln:'hosteln',admin:'adminblock'};
 function doorHud(){door=LC.portals.find(p=>Math.hypot(p.x-me.x,p.y-me.y)<p.r&&Math.abs(p.z-me.z)<1.5&&!me.fly);const b=$('#act');b.hidden=!door;if(door)b.textContent=door.label+(document.body.classList.contains('touch')?'':' (E)');
  const i=insideOf(),hw=LC.hmWhere(me.x,me.y,me.z),t=LC.inLounge?.(me.x,me.y,me.z)?'lounge':hw&&hw[2]===0?null:i==='room'||hw?hw?.[2]||'hostelm':i==='lt'||i===0||i===1?'csed':i===2?'library':i==='admin'||Math.hypot(me.x-541,me.y+228)<26?'admin':null,a=$('#tour');a.hidden=!t;if(t)a.href=`https://tiet360.in/${TOUR[t]}/index.htm`;return i}
-import {fieldGuide} from './field.js';
+import {fieldGuide} from './field.js?v=2';
 const dlg=$('#dlg'),controlWheel=$('#wheel');
 const guide=fieldGuide({plan:mc,blocked:(x,y)=>at(x,y,0)>40&&at(x,y,1)<40,C,LC,me,places,trees,RoadCurves,FLOOR,go,hud,key,stick,look,useDoor,
   entrance:(x,y)=>{const i=[0,2].find(i=>inPoly(x,y,C.parts[i]));return i===undefined?null:LC.places.find(p=>p.tour===(i?'library':'csed'))},

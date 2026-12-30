@@ -1,6 +1,6 @@
 import {art} from './wheel-art.js';
 import {navigation} from './navigator.js';
-import {createAtlas} from './atlas.js';
+import {createAtlas} from './atlas.js?v=2';
 const $=s=>document.querySelector(s);
 export function fieldGuide(env){
  const {dlg,wheel,me,places,key,stick,go,hud,look,useDoor}=env;

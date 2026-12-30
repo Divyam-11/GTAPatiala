@@ -105,6 +105,11 @@ export function createAtlas({C,LC,me,places,trees,RoadCurves,FLOOR,ground,entran
    cam.up.set(-Math.sin(rot)*Math.cos(tilt),Math.sin(tilt),-Math.cos(rot)*Math.cos(tilt));
    cam.lookAt(x,0,-y);cam.updateProjectionMatrix();cam.updateMatrixWorld();
  }
+ const player=$('#mini .gpsPlayer').cloneNode(true);
+ player.setAttribute('class','player');
+ player.removeAttribute('aria-hidden');
+ player.setAttribute('role','img');
+ player.setAttribute('aria-label','You');
  function draw(){
    queued=false;if(!dlg.open||!w||!h)return;
    x=clamp(x,-780,780);y=clamp(y,-480,480);camera();renderer.render(scene,cam);
@@ -115,7 +120,6 @@ export function createAtlas({C,LC,me,places,trees,RoadCurves,FLOOR,ground,entran
    const nodes=[],used=[];
    const screen=p=>{const v=position(p.x,p.y);return [(v.x+1)*w/2,(1-v.y)*h/2]};
    const [mx,my]=screen(me);
-   const player=document.createElement('span');player.className='player';player.textContent='▲';player.title='You';
    const a=me.yaw-rot;
    player.style.cssText='left:'+mx+'px;top:'+my+'px;transform:translate(-50%,-50%) rotate('+Math.atan2(-Math.sin(a),Math.cos(a)*Math.cos(tilt))+'rad)';
    nodes.push(player);used.push([mx,my,23]);
